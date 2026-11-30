@@ -2,18 +2,18 @@ package com.example.data.ai
 
 import android.content.Context
 import android.util.Log
+import com.example.BuildConfig
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
+import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
+import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderFactory
 
 private const val TAG = "AppCheckInit"
-private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
 /**
- * Configures Firebase App Check without making attestation setup a fatal app-startup dependency.
- *
- * If the provider or site-key configuration is unavailable, Aria should still open so the user
- * can access the UI and receive a recoverable error when a protected Firebase feature is used.
+ * Installs the Android-appropriate Firebase App Check provider before Firebase AI is used.
+ * Debug builds use the debug provider (register its logged token in Firebase Console).
+ * Release builds use Play Integrity and require the Android app to be registered in App Check.
  */
 fun configureAppCheck(context: Context): Boolean {
     return try {
@@ -22,33 +22,28 @@ fun configureAppCheck(context: Context): Boolean {
         }
 
         val firebaseApp = FirebaseApp.getInstance()
-        val resourceId = context.resources.getIdentifier(
-            RECAPTCHA_SITE_KEY_RES,
-            "string",
-            context.packageName
+        val appCheck = FirebaseAppCheck.getInstance(firebaseApp)
+        val providerFactory = if (BuildConfig.DEBUG) {
+            DebugAppCheckProviderFactory.getInstance()
+        } else {
+            PlayIntegrityAppCheckProviderFactory.getInstance()
+        }
+
+        appCheck.installAppCheckProviderFactory(providerFactory)
+        appCheck.setTokenAutoRefreshEnabled(true)
+
+        Log.i(
+            TAG,
+            if (BuildConfig.DEBUG) {
+                "Firebase App Check Debug provider installed. Register the generated debug token in Firebase Console."
+            } else {
+                "Firebase App Check Play Integrity provider installed."
+            }
         )
-
-        check(resourceId != 0) {
-            "Firebase App Check reCAPTCHA site key resource is missing."
-        }
-
-        val siteKey = context.getString(resourceId).trim()
-        check(siteKey.isNotEmpty()) {
-            "Firebase App Check reCAPTCHA site key resource is blank."
-        }
-
-        FirebaseAppCheck.getInstance(firebaseApp).apply {
-            installAppCheckProviderFactory(
-                RecaptchaAppCheckProviderFactory.getInstance(siteKey)
-            )
-            setTokenAutoRefreshEnabled(true)
-        }
-
-        Log.i(TAG, "Firebase App Check reCAPTCHA Enterprise provider installed.")
         true
     } catch (error: Exception) {
-        // Never crash the whole application because App Check setup failed.
-        Log.e(TAG, "Firebase App Check initialization failed; continuing app startup.", error)
+        // Keep the UI available; protected Firebase requests will show a clear auth/config error.
+        Log.e(TAG, "Firebase App Check initialization failed.", error)
         false
     }
 }
