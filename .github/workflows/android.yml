@@ -88,6 +88,24 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
+      - name: Configure Firebase Android App
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GOOGLE_SERVICES_JSON:-}" ]; then
+            echo "::error::GitHub Actions secret GOOGLE_SERVICES_JSON is missing."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+          PROJECT_ID="$(jq -r '.project_info.project_id // empty' app/google-services.json)"
+          PACKAGE_NAME="$(jq -r '.client[0].client_info.android_client_info.package_name // empty' app/google-services.json)"
+          API_KEY="$(jq -r '.client[0].api_key[0].current_key // empty' app/google-services.json)"
+          test "$PROJECT_ID" = "sharp-bivouac-458215-i1" || { echo "::error::Unexpected Firebase project ID."; exit 1; }
+          test "$PACKAGE_NAME" = "com.aistudio.ariaai.vqmxtr" || { echo "::error::Firebase Android package name does not match applicationId."; exit 1; }
+          test -n "$API_KEY" || { echo "::error::Firebase Android API key is missing."; exit 1; }
+          echo "Firebase Android configuration validated (key value hidden)."
+
       - name: Build Debug APK
         run: gradle :app:assembleDebug --no-daemon
 
